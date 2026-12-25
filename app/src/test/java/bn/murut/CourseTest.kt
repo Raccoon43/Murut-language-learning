@@ -144,4 +144,18 @@ class CourseTest {
         assertEquals(3, currentStreak(3, 19_999, 20_000))
         assertEquals(0, currentStreak(3, 19_998, 20_000))
     }
+
+    @Test
+    fun everyBeadLetterCanBeStrung() {
+        val shapes = "0123456789MURT".map { beadPlaces("$it") }
+        assertEquals("two letters look the same", shapes.size, shapes.toSet().size)
+        shapes.forEach { places ->
+            assertEquals(0, places.minOf { (_, y) -> y })
+            assertEquals(6, places.maxOf { (_, y) -> y })
+        }
+        // Letters stand side by side, 6 columns apart.
+        assertEquals(beadPlaces("1").map { (x, y) -> x + 6 to y }, beadPlaces("71").drop(beadPlaces("7").size))
+        // Number words are drawn in beads too.
+        COURSE.flatMap { it.words }.map { it.picture }.filter { it[0].isDigit() }.forEach { beadPlaces(it) }
+    }
 }

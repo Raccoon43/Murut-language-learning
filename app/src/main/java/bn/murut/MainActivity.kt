@@ -10,8 +10,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.foundation.BorderStroke
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -20,42 +21,33 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.relocation.BringIntoViewRequester
-import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.PrimaryTabRow
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -70,10 +62,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -81,27 +74,30 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.toColorInt
 import androidx.lifecycle.AndroidViewModel
 import java.time.LocalDate
 
 private const val XP_PER_LESSON = 10
 private const val XP_PER_PRACTICE = 5
 private const val CARDS_PER_REVIEW = 10
-private val TABS = listOf("Learn", "Practise", "Words")
+private val TABS = listOf("Learn" to R.drawable.ic_learn, "Practise" to R.drawable.ic_practise, "Words" to R.drawable.ic_words)
 
 class MainActivity : ComponentActivity() {
     private val model by viewModels<AppModel>()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val darkIcons = SystemBarStyle.light(TRANSPARENT, TRANSPARENT)
-        enableEdgeToEdge(darkIcons, darkIcons)
+        // White icons on the cloth at the top, dark ones on the light page at the bottom.
+        enableEdgeToEdge(SystemBarStyle.dark(TRANSPARENT), SystemBarStyle.light(TRANSPARENT, TRANSPARENT))
         setContent { App(model) }
     }
 
@@ -134,9 +130,6 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Today as the screens last saw it. The app may be left open overnight. */
     var day by mutableLongStateOf(today)
         private set
-
-    /** The [lessonsDone] that the path last scrolled to, so practising an old lesson does not move it. */
-    var homeShownAt = -1
 
     fun refreshDay() {
         day = today
@@ -222,74 +215,77 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-// shortcut: light colours only, add a dark scheme when the look is agreed.
-private val AppColors = lightColorScheme(
-    primary = Color(0xFF0F5C5C), onPrimary = Color.White,
-    primaryContainer = Color(0xFFCFEAE6), onPrimaryContainer = Color(0xFF0A3B3B),
-    secondary = Color(0xFFF2B233), onSecondary = Color(0xFF2E2200),
-    tertiary = Color(0xFF1B7F3B), onTertiary = Color.White,
-    tertiaryContainer = Color(0xFFD9F3E0), onTertiaryContainer = Color(0xFF0E4A21),
-    error = Color(0xFFB3261E), onError = Color.White,
-    errorContainer = Color(0xFFFBE3DF), onErrorContainer = Color(0xFF7A1A12),
-    background = Color(0xFFF3F7F5), onBackground = Color(0xFF16302F),
-    surface = Color.White, onSurface = Color(0xFF16302F),
-    surfaceVariant = Color(0xFFDDE6E3), onSurfaceVariant = Color(0xFF465B58),
-    outline = Color(0xFF7D918C),
-)
-
 @Composable
-private fun App(model: AppModel) {
-    MaterialTheme(AppColors) {
-        Surface(Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
-            val homeScroll = rememberScrollState()
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-                Box(Modifier.widthIn(max = 560.dp)) {
-                    val run = model.run
-                    val speed = model.speed
-                    when {
-                        speed != null && speed.over -> Finished(
-                            model, "Time is up", if (speed.score > 0) XP_PER_PRACTICE else 0,
-                            "You matched ${speed.score}. Your best: ${model.bestSpeed}.",
-                        )
-                        speed != null -> SpeedScreen(model, speed)
-                        run == null -> Home(model, homeScroll)
-                        run.current != null -> LessonScreen(model, run)
-                        run.index == null -> Finished(
-                            model, "Review complete", XP_PER_PRACTICE,
-                            if (run.mistakes == 0) "You remembered every word" else "Forgotten: ${run.mistakes}",
-                        )
-                        else -> Finished(
-                            model, "Lesson complete", XP_PER_LESSON,
-                            when (run.mistakes) {
-                                0 -> "No mistakes"
-                                1 -> "1 mistake"
-                                else -> "${run.mistakes} mistakes"
-                            },
-                        )
-                    }
-                }
-            }
-        }
+private fun App(model: AppModel) = Look {
+    val homeScroll = rememberScrollState()
+    val run = model.run
+    val speed = model.speed
+    when {
+        speed != null && speed.over -> Finished(
+            model, "Time is up", if (speed.score > 0) XP_PER_PRACTICE else 0,
+            "You matched ${speed.score}. Your best: ${model.bestSpeed}.",
+            score = speed.score,
+        )
+        speed != null -> SpeedScreen(model, speed)
+        run == null -> Home(model, homeScroll)
+        run.current != null -> LessonScreen(model, run)
+        run.index == null -> Finished(
+            model, "Review complete", XP_PER_PRACTICE,
+            if (run.mistakes == 0) "You remembered every word" else "Forgotten: ${run.mistakes}",
+        )
+        else -> Finished(
+            model, "Lesson complete", XP_PER_LESSON,
+            when (run.mistakes) {
+                0 -> "No mistakes"
+                1 -> "1 mistake"
+                else -> "${run.mistakes} mistakes"
+            },
+            learned = COURSE[run.index],
+        )
     }
 }
 
 // ---- Home ----
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun Home(model: AppModel, scroll: ScrollState) {
+    val colors = MaterialTheme.colorScheme
     BackHandler(enabled = model.tab != 0) { model.tab = 0 }
-    Column(Modifier.fillMaxSize().statusBarsPadding(), horizontalAlignment = Alignment.CenterHorizontally) {
-        Heading("Learn Murut", Modifier.padding(top = 12.dp))
-        Text("${model.streak}-day streak  ·  ${model.xp} XP", Modifier.padding(top = 4.dp), fontWeight = FontWeight.Bold)
-        PrimaryTabRow(model.tab, containerColor = MaterialTheme.colorScheme.background) {
-            TABS.forEachIndexed { i, name ->
-                Tab(model.tab == i, { model.tab = i }, text = { Text(name, fontSize = 16.sp, fontWeight = FontWeight.Bold) })
+    Column(Modifier.fillMaxSize().imePadding()) {
+        ClothTop {
+            FlowRow(
+                Modifier.fillMaxWidth().padding(vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Heading(TABS[model.tab].first, size = 28)
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text("${model.streak}-day streak", fontWeight = FontWeight.Bold)
+                    Text("${model.xp} XP", color = Gold, fontWeight = FontWeight.Bold)
+                }
             }
         }
-        when (model.tab) {
-            0 -> LearnTab(model, scroll)
-            1 -> PractiseTab(model)
-            else -> WordsTab(model)
+        Box(Modifier.weight(1f)) {
+            when (model.tab) {
+                0 -> LearnTab(model, scroll)
+                1 -> PractiseTab(model)
+                else -> WordsTab(model)
+            }
+        }
+        // While typing, the keyboard needs the room more than the tabs do.
+        if (!WindowInsets.isImeVisible) NavigationBar(containerColor = colors.surface, tonalElevation = 0.dp) {
+            TABS.forEachIndexed { i, (name, icon) ->
+                NavigationBarItem(
+                    model.tab == i, { model.tab = i },
+                    icon = { Icon(painterResource(icon), null) },
+                    label = { Text(name, fontSize = 14.sp, fontWeight = FontWeight.Bold) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = Cloth, selectedTextColor = Cloth, indicatorColor = Gold,
+                        unselectedIconColor = colors.onSurfaceVariant, unselectedTextColor = colors.onSurfaceVariant,
+                    ),
+                )
+            }
         }
     }
 }
@@ -297,90 +293,123 @@ private fun Home(model: AppModel, scroll: ScrollState) {
 @Composable
 private fun LearnTab(model: AppModel, scroll: ScrollState) {
     val colors = MaterialTheme.colorScheme
-    // Show the next lesson after opening the app or finishing one, with some of the path around it.
-    val nextLesson = remember { BringIntoViewRequester() }
-    val nextLessonArea = with(LocalDensity.current) { Rect(0f, -160.dp.toPx(), 1f, 330.dp.toPx()) }
-    LaunchedEffect(Unit) {
-        if (model.homeShownAt != model.lessonsDone) {
-            model.homeShownAt = model.lessonsDone
-            nextLesson.bringIntoView(nextLessonArea)
+    val done = model.lessonsDone
+    val next = COURSE.getOrNull(done)
+    Column(Modifier.fillMaxSize().verticalScroll(scroll)) {
+        Page(Modifier.background(Cloth)) { MurutBeads(done) }
+        BeadTrim()
+        Page(Modifier.padding(top = 8.dp, bottom = 32.dp)) {
+            if (next != null) {
+                val preview = next.words.joinToString { it.murut }.ifEmpty { next.sentences.take(2).joinToString(" ") { it.murut } }
+                NextCard("Next lesson", next.title, murut(preview), next.picture, "Start") { model.start(done) }
+            } else {
+                val text = AnnotatedString("Flashcards bring each word back after a longer wait.")
+                NextCard("Every lesson finished", "Keep your words", text, "🎉", "Practise") { model.tab = 1 }
+            }
+            Text(
+                "Test version. There is no sound yet, and a Temburong speaker still has to check the words.",
+                Modifier.padding(top = 16.dp),
+                color = colors.onSurfaceVariant,
+                fontSize = 15.sp,
+            )
+            FlowRow(
+                Modifier.fillMaxWidth().padding(top = 28.dp, bottom = 8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Heading("Lessons")
+                Text("$done of ${COURSE.size} done", color = colors.onSurfaceVariant)
+            }
+            COURSE.indices.forEach { LessonRow(model, it) }
+            Text(
+                "Word sources: Borneo Dictionary (borneodictionary.com), the Lun Bawang Bible, " +
+                    "longsemadoh.wordpress.com, and the ABVD Lundayeh word list by Ricky Yakub Ganang and others " +
+                    "(abvd.clld.org, CC BY 4.0, spelling changed).",
+                Modifier.padding(top = 32.dp),
+                color = colors.onSurfaceVariant,
+                fontSize = 14.sp,
+            )
         }
     }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(scroll).safeDrawingPadding().padding(24.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
+}
+
+/** The one thing to do next, always at the top. */
+@Composable
+private fun NextCard(label: String, title: String, text: AnnotatedString, picture: String, button: String, onClick: () -> Unit) {
+    Surface(Modifier.fillMaxWidth(), RoundedCornerShape(28.dp), Gold, Cloth) {
+        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(label, fontWeight = FontWeight.SemiBold)
+                    Heading(title, size = 30)
+                    Text(text, Modifier.padding(top = 4.dp), fontSize = 17.sp)
+                }
+                // With very large text the words need the whole width.
+                if (LocalDensity.current.fontScale < 1.5f) Box(
+                    Modifier.size(100.dp).clip(CircleShape).background(Color.White).clearAndSetSemantics {}, Alignment.Center,
+                ) {
+                    Emoji(picture, 52.dp)
+                }
+            }
+            BigButton(button, onClick = onClick)
+        }
+    }
+}
+
+/** One lesson as a big bead on the thread. The small beads show how well its words are known. */
+@Composable
+private fun LessonRow(model: AppModel, index: Int) {
+    val colors = MaterialTheme.colorScheme
+    val lesson = COURSE[index]
+    val done = index < model.lessonsDone
+    val next = index == model.lessonsDone
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable(enabled = done || next, role = Role.Button) { model.start(index) }
+            .drawBehind {
+                val x = 34.dp.toPx()
+                fun thread(from: Float, to: Float, strung: Boolean) =
+                    drawLine(if (strung) Cloth else colors.outlineVariant, Offset(x, from), Offset(x, to), 3.dp.toPx())
+                if (index > 0) thread(0f, center.y, done || next)
+                if (index < COURSE.lastIndex) thread(center.y, size.height, done)
+            }
+            .heightIn(min = 88.dp)
+            .padding(horizontal = 4.dp, vertical = 10.dp),
+        horizontalArrangement = Arrangement.spacedBy(16.dp),
+        verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(
-            "Test version. There is no sound yet, and a Temburong speaker still has to check the words.",
-            Modifier
-                .padding(bottom = 24.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(colors.primaryContainer)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            color = colors.onPrimaryContainer,
-        )
-        COURSE.forEachIndexed { i, lesson ->
-            if (i > 0) Beads(Modifier.offset(x = (pathOffset(i - 1) + pathOffset(i)) / 2))
-            val isNext = i == model.lessonsDone.coerceAtMost(COURSE.lastIndex)
-            val place = Modifier.offset(x = pathOffset(i))
-            LessonNode(lesson, i, model.lessonsDone, if (isNext) place.bringIntoViewRequester(nextLesson) else place) {
-                model.start(i)
+        val fill = if (done) Gold else if (next) colors.surface else colors.surfaceVariant
+        Box(
+            Modifier.size(60.dp).clip(CircleShape).background(fill).border(4.dp, if (next) Cloth else fill, CircleShape).clearAndSetSemantics {},
+            Alignment.Center,
+        ) { Emoji(lesson.picture, 28.dp, Modifier.alpha(if (done || next) 1f else 0.45f)) }
+        Column(Modifier.weight(1f), Arrangement.spacedBy(4.dp)) {
+            Text(
+                lesson.title, color = if (done || next) colors.onSurface else colors.onSurfaceVariant,
+                fontSize = 19.sp, lineHeight = 1.2.em, fontWeight = FontWeight.Bold,
+            )
+            if (done && lesson.words.isNotEmpty()) {
+                val strengths = lesson.words.map(model::strength)
+                val summary = strengths.groupingBy { it }.eachCount().entries.joinToString { (name, count) -> "$count $name" }
+                StrengthBeads(strengths, Modifier.semantics { contentDescription = summary })
+            } else {
+                Text(
+                    if (lesson.words.isNotEmpty()) "${lesson.words.size} words" else "${lesson.sentences.size} sentences",
+                    color = colors.onSurfaceVariant,
+                )
             }
         }
-        Text(
-            "Word sources: Borneo Dictionary (borneodictionary.com), the Lun Bawang Bible, " +
-                "longsemadoh.wordpress.com, and the ABVD Lundayeh word list by Ricky Yakub Ganang and others " +
-                "(abvd.clld.org, CC BY 4.0, spelling changed).",
-            Modifier.padding(top = 40.dp),
-            color = colors.onSurfaceVariant,
-            fontSize = 13.sp,
-            textAlign = TextAlign.Center,
-        )
-    }
-}
-
-private fun pathOffset(index: Int): Dp = when (index % 4) {
-    1 -> 48.dp
-    3 -> (-48).dp
-    else -> 0.dp
-}
-
-@Composable
-private fun LessonNode(lesson: Lesson, index: Int, lessonsDone: Int, modifier: Modifier, onStart: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    val open = index <= lessonsDone
-    val (fill, status) = when {
-        index < lessonsDone -> colors.secondary to "Done. Tap to practise"
-        open -> colors.primary to "Tap to start"
-        else -> colors.surfaceVariant to "Locked"
-    }
-    Column(
-        modifier
-            .width(184.dp)
-            .clip(RoundedCornerShape(24.dp))
-            .clickable(enabled = open, role = Role.Button, onClick = onStart)
-            .padding(8.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Diamond(72.dp, fill) { Text(lesson.picture, Modifier.alpha(if (open) 1f else 0.45f), fontSize = 32.sp) }
-        Text(lesson.title, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, textAlign = TextAlign.Center)
-        Text(status, color = colors.onSurfaceVariant, fontSize = 14.sp, textAlign = TextAlign.Center)
-    }
-}
-
-/** A bead-shaped square standing on its corner. */
-@Composable
-private fun Diamond(side: Dp, fill: Color, modifier: Modifier = Modifier, content: @Composable () -> Unit = {}) {
-    Box(modifier.size(side * 1.42f).clearAndSetSemantics {}, contentAlignment = Alignment.Center) {
-        Box(Modifier.size(side).rotate(45f).clip(RoundedCornerShape(side / 5)).background(fill))
-        content()
-    }
-}
-
-@Composable
-private fun Beads(modifier: Modifier) {
-    Column(modifier.padding(vertical = 4.dp)) {
-        repeat(3) { Diamond(8.dp, MaterialTheme.colorScheme.outline) }
+        when {
+            done -> Icon(painterResource(R.drawable.ic_check), "Done", tint = colors.tertiary)
+            next -> Text(
+                "Next",
+                Modifier.clip(CircleShape).background(Gold).padding(horizontal = 14.dp, vertical = 4.dp),
+                color = Cloth, fontSize = 15.sp, fontWeight = FontWeight.Bold,
+            )
+            else -> Icon(painterResource(R.drawable.ic_lock), "Locked", tint = colors.outline)
+        }
     }
 }
 
@@ -389,20 +418,12 @@ private fun Beads(modifier: Modifier) {
 @Composable
 private fun LessonScreen(model: AppModel, run: LessonRun) {
     BackHandler(onBack = model::leave)
-    val colors = MaterialTheme.colorScheme
-    val progress by animateFloatAsState(run.progress, label = "progress")
-    val topAndSides = WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal)
-    Column(Modifier.fillMaxSize().windowInsetsPadding(topAndSides)) {
-        Row(Modifier.padding(start = 8.dp, end = 24.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            CloseButton("Leave lesson", model::leave)
-            LinearProgressIndicator(
-                progress = { progress },
-                Modifier.weight(1f).height(12.dp),
-                color = colors.secondary,
-                trackColor = colors.surfaceVariant,
-                gapSize = 0.dp,
-                drawStopIndicator = {},
-            )
+    Column(Modifier.fillMaxSize()) {
+        ClothTop {
+            Row(Modifier.padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                CloseButton("Leave lesson", model::leave)
+                BeadStrand(run.total, run.progress, Modifier.weight(1f))
+            }
         }
         key(run.step) {
             when (val question = run.current) {
@@ -417,43 +438,54 @@ private fun LessonScreen(model: AppModel, run: LessonRun) {
     }
 }
 
-/** The parts every question shares: title, scrolling body, feedback, and the Check / Continue button. */
+/**
+ * The parts every question shares: what is asked, the answers within reach of a thumb, feedback, and the
+ * Check / Continue button. It scrolls when the screen is short. [note] explains the [prompt].
+ */
 @Composable
 private fun QuestionPage(
     title: String,
-    prompt: String?,
+    prompt: AnnotatedString?,
     ready: Boolean,
     right: Boolean,
-    rightAnswer: String,
+    rightAnswer: AnnotatedString,
     onAnswer: (Boolean) -> Unit,
     checksItself: Boolean = false,
+    note: AnnotatedString? = null,
     body: @Composable ColumnScope.(checked: Boolean) -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
     var pressedCheck by rememberSaveable { mutableStateOf(false) }
     val checked = pressedCheck || (checksItself && ready)
     Column(Modifier.fillMaxSize()) {
-        Column(
-            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 24.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            Text(title, Modifier.semantics { heading() }, color = colors.onSurfaceVariant, fontSize = 18.sp)
-            if (prompt != null) Text(prompt, fontSize = 34.sp, lineHeight = 40.sp, fontWeight = FontWeight.ExtraBold)
-            body(checked)
+        TallPage(Modifier.weight(1f)) {
+            Spacer(Modifier.height(16.dp))
+            Spacer(Modifier.weight(1f))
+            if (prompt == null) {
+                Heading(title, size = 34)
+            } else {
+                Text(title, Modifier.semantics { heading() }, color = colors.onSurfaceVariant, fontSize = 18.sp)
+                Text(prompt, fontSize = 40.sp, lineHeight = 1.2.em, fontWeight = FontWeight.ExtraBold)
+            }
+            if (note != null) Text(note, Modifier.padding(top = 6.dp), color = colors.onSurfaceVariant, fontSize = 18.sp)
+            Spacer(Modifier.weight(1f))
+            Column(Modifier.padding(top = 20.dp, bottom = 16.dp), Arrangement.spacedBy(12.dp)) { body(checked) }
         }
         val (panel, ink) = when {
             !checked -> colors.background to colors.onBackground
             right -> colors.tertiaryContainer to colors.onTertiaryContainer
             else -> colors.errorContainer to colors.onErrorContainer
         }
-        Column(Modifier.fillMaxWidth().background(panel).navigationBarsPadding().padding(horizontal = 24.dp, vertical = 16.dp)) {
+        Page(Modifier.background(panel, RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)).navigationBarsPadding().padding(vertical = 16.dp)) {
             Column(Modifier.semantics { liveRegion = LiveRegionMode.Polite }) {
-                if (checked) {
-                    Text(
-                        if (right) "Correct" else "Not quite. The answer is:",
-                        color = ink, fontSize = 18.sp, fontWeight = FontWeight.ExtraBold,
-                    )
-                    if (!right) Text(rightAnswer, color = ink, fontSize = 20.sp)
+                AnimatedVisibility(checked) {
+                    Column(Modifier.padding(bottom = 14.dp)) {
+                        Text(
+                            if (right) "Correct" else "Not quite. The answer is:",
+                            color = ink, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold,
+                        )
+                        if (!right) Text(rightAnswer, color = ink, fontSize = 20.sp)
+                    }
                 }
             }
             BigButton(if (checked) "Continue" else "Check", enabled = ready) {
@@ -469,42 +501,24 @@ private fun ChooseQuestion(question: Choose, onAnswer: (Boolean) -> Unit) {
     var picked by rememberSaveable { mutableIntStateOf(-1) }
     QuestionPage(
         title = if (question.pictures) "Find the Murut word for" else "What does this mean?",
-        prompt = if (question.pictures) word.english else word.murut,
+        prompt = if (question.pictures) AnnotatedString(word.english) else murut(word.murut),
         ready = picked >= 0,
         right = question.options.getOrNull(picked) == word,
-        rightAnswer = if (question.pictures) word.murut else word.english,
+        rightAnswer = if (question.pictures) murut(word.murut) else AnnotatedString(word.english),
         onAnswer = onAnswer,
     ) { checked ->
         question.options.withIndex().chunked(if (question.pictures) 2 else 1).forEach { row ->
             Row(Modifier.height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 row.forEach { (i, option) ->
                     val mark = if (!checked) null else if (option == word) true else if (i == picked) false else null
-                    val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = if (question.pictures) 148.dp else 0.dp)
+                    val size = Modifier.weight(1f).fillMaxHeight().heightIn(min = if (question.pictures) 156.dp else 0.dp)
                     Option(i == picked, mark, !checked, { picked = i }, size) {
                         if (question.pictures) Picture(option)
-                        OptionText(if (question.pictures) option.murut else option.english)
+                        OptionText(if (question.pictures) murut(option.murut) else AnnotatedString(option.english))
                     }
                 }
             }
         }
-    }
-}
-
-@Composable
-internal fun Picture(word: Word, size: Int = 60) {
-    if (word.picture.startsWith("#")) {
-        Box(
-            Modifier
-                .padding((size / 5).dp)
-                .size((size * 4 / 5).dp)
-                .rotate(45f)
-                .clip(RoundedCornerShape((size / 6).dp))
-                .background(Color(word.picture.toColorInt()))
-                .border(2.dp, MaterialTheme.colorScheme.outline, RoundedCornerShape((size / 6).dp))
-                .semantics { contentDescription = word.english },
-        )
-    } else {
-        Text(word.picture, fontSize = size.sp, lineHeight = (size * 1.27f).sp)
     }
 }
 
@@ -529,7 +543,7 @@ private fun MatchQuestion(question: Match, onAnswer: (Boolean) -> Unit) {
         prompt = null,
         ready = matched.size == question.left.size,
         right = true,
-        rightAnswer = "",
+        rightAnswer = AnnotatedString(""),
         onAnswer = onAnswer,
         checksItself = true,
     ) {
@@ -538,11 +552,11 @@ private fun MatchQuestion(question: Match, onAnswer: (Boolean) -> Unit) {
                 val side = Modifier.weight(1f).fillMaxHeight()
                 val leftDone = l.murut in matched
                 Option(left == l.murut, if (leftDone) true else null, !leftDone, { missed = false; left = l.murut; compare() }, side) {
-                    OptionText(l.murut)
+                    OptionText(murut(l.murut))
                 }
                 val rightDone = r.murut in matched
                 Option(right == r.murut, if (rightDone) true else null, !rightDone, { missed = false; right = r.murut; compare() }, side) {
-                    OptionText(r.english)
+                    OptionText(AnnotatedString(r.english))
                 }
             }
         }
@@ -558,27 +572,41 @@ private fun MatchQuestion(question: Match, onAnswer: (Boolean) -> Unit) {
 @Composable
 private fun BuildQuestion(question: Build, onAnswer: (Boolean) -> Unit) {
     val sentence = question.sentence
+    val colors = MaterialTheme.colorScheme
     var picked by rememberSaveable { mutableStateOf(emptyList<Int>()) }
     QuestionPage(
         title = "Write this in English",
-        prompt = sentence.murut,
+        prompt = murut(sentence.murut),
         ready = picked.isNotEmpty(),
         right = picked.map { question.tiles[it] } == sentence.answer,
-        rightAnswer = sentence.english,
+        rightAnswer = AnnotatedString(sentence.english),
         onAnswer = onAnswer,
+        note = buildAnnotatedString {
+            // Each line is "murut = english".
+            sentence.hints.lines().forEachIndexed { i, line ->
+                if (i > 0) append("\n")
+                append(murut(line.substringBefore(" = ")))
+                append(" = " + line.substringAfter(" = "))
+            }
+        },
     ) { checked ->
-        Text(sentence.hints, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 16.sp, lineHeight = 24.sp)
-        Tiles(Modifier.heightIn(min = 116.dp)) {
+        Tiles(
+            Modifier
+                .clip(RoundedCornerShape(24.dp))
+                .background(colors.surfaceVariant)
+                .padding(10.dp)
+                .heightIn(min = 56.dp),
+        ) {
+            if (picked.isEmpty()) Text("Tap the words in order", Modifier.padding(8.dp), color = colors.onSurfaceVariant)
             picked.forEach { i ->
-                Option(false, null, !checked, { picked = picked - i }) { OptionText(question.tiles[i]) }
+                Option(false, null, !checked, { picked = picked - i }) { OptionText(AnnotatedString(question.tiles[i])) }
             }
         }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outline)
         Tiles {
             question.tiles.forEachIndexed { i, tile ->
                 val used = i in picked
                 Option(false, null, !checked && !used, { picked = picked + i }, Modifier.alpha(if (used) 0.25f else 1f)) {
-                    OptionText(tile)
+                    OptionText(AnnotatedString(tile))
                 }
             }
         }
@@ -589,18 +617,25 @@ private fun BuildQuestion(question: Build, onAnswer: (Boolean) -> Unit) {
 private fun GapQuestion(question: Gap, onAnswer: (Boolean) -> Unit) {
     val sentence = question.sentence
     var picked by rememberSaveable { mutableIntStateOf(-1) }
+    val (before, after) = sentence.withGap.split("____")
+    val filling = question.options.getOrNull(picked)?.let { if (before.isEmpty()) it.replaceFirstChar(Char::uppercase) else it }
     QuestionPage(
         title = "Fill the gap",
-        prompt = sentence.withGap,
+        prompt = buildAnnotatedString {
+            append(murut(before))
+            if (filling == null) append(murut("____"))
+            else withStyle(SpanStyle(textDecoration = TextDecoration.Underline)) { append(murut(filling)) }
+            append(murut(after))
+        },
         ready = picked >= 0,
         right = question.options.getOrNull(picked) == sentence.gap,
-        rightAnswer = sentence.murut,
+        rightAnswer = murut(sentence.murut),
         onAnswer = onAnswer,
+        note = AnnotatedString(sentence.english),
     ) { checked ->
-        Text(sentence.english, fontSize = 20.sp)
         question.options.forEachIndexed { i, option ->
             val mark = if (!checked) null else if (option == sentence.gap) true else if (i == picked) false else null
-            Option(i == picked, mark, !checked, { picked = i }, Modifier.fillMaxWidth()) { OptionText(option) }
+            Option(i == picked, mark, !checked, { picked = i }, Modifier.fillMaxWidth()) { OptionText(murut(option)) }
         }
     }
 }
@@ -614,74 +649,32 @@ private fun Tiles(modifier: Modifier = Modifier, tiles: @Composable () -> Unit) 
     ) { tiles() }
 }
 
-/** A tappable card. [mark] turns it green (true) or red (false) once the answer is known. */
-@Composable
-internal fun Option(
-    selected: Boolean,
-    mark: Boolean?,
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    val colors = MaterialTheme.colorScheme
-    val (fill, edge) = when {
-        mark == true -> colors.tertiaryContainer to colors.tertiary
-        mark == false -> colors.errorContainer to colors.error
-        selected -> colors.primaryContainer to colors.primary
-        else -> colors.surface to colors.outline
-    }
-    Surface(selected, onClick, modifier, enabled, RoundedCornerShape(16.dp), fill, border = BorderStroke(2.dp, edge)) {
-        Column(
-            Modifier.heightIn(min = 52.dp).padding(horizontal = 16.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            content = content,
-        )
-    }
-}
-
-@Composable
-private fun OptionText(text: String) = Text(text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center)
-
 // ---- Finished ----
 
+/** The end of a lesson or of practice. The beads are strung again, now with the new ones, or show the [score]. */
 @Composable
-private fun Finished(model: AppModel, title: String, xp: Int, detail: String) {
+private fun Finished(model: AppModel, title: String, xp: Int, detail: String, score: Int? = null, learned: Lesson? = null) {
     BackHandler(onBack = model::leave)
-    Column(
-        Modifier.fillMaxSize().safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Diamond(120.dp, MaterialTheme.colorScheme.secondary) { Text("🎉", fontSize = 56.sp) }
-        Heading(title)
-        Text("+$xp XP  ·  ${model.streak}-day streak", fontSize = 20.sp, fontWeight = FontWeight.Bold)
-        Text(detail, fontSize = 18.sp)
-        BigButton("Continue", onClick = model::leave)
-    }
-}
-
-// ---- Shared ----
-
-@Composable
-private fun Heading(text: String, modifier: Modifier = Modifier) = Text(
-    text, modifier.semantics { heading() }, fontSize = 30.sp, fontWeight = FontWeight.Black, textAlign = TextAlign.Center,
-)
-
-@Composable
-internal fun BigButton(text: String, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
-    Button(
-        onClick,
-        modifier.padding(top = 12.dp).fillMaxWidth().heightIn(min = 56.dp),
-        enabled,
-        RoundedCornerShape(16.dp),
-    ) { Text(text, fontSize = 18.sp, fontWeight = FontWeight.Bold) }
-}
-
-@Composable
-internal fun CloseButton(label: String, onClick: () -> Unit) {
-    IconButton(onClick, Modifier.semantics { contentDescription = label }) {
-        Text("✕", Modifier.clearAndSetSemantics {}, fontSize = 22.sp)
+    val strung = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { strung.animateTo(model.lessonsDone.toFloat() / COURSE.size, tween(1200)) }
+    Column(Modifier.fillMaxSize()) {
+        ClothTop {
+            Spacer(Modifier.height(20.dp))
+            if (score == null) MurutBeads(model.lessonsDone, strung.value)
+            else BeadText("$score", "$score", Modifier.align(Alignment.CenterHorizontally).padding(bottom = 16.dp).heightIn(max = 96.dp))
+        }
+        Box(Modifier.weight(1f)) {
+            Page(Modifier.fillMaxHeight().verticalScroll(rememberScrollState()).padding(top = TRIM_HEIGHT + 8.dp, bottom = 16.dp)) {
+                Heading(title, size = 34)
+                Text("+$xp XP  ·  ${model.streak}-day streak", Modifier.padding(top = 4.dp), fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Text(detail, color = MaterialTheme.colorScheme.onSurfaceVariant, fontSize = 18.sp)
+                if (learned != null) {
+                    Spacer(Modifier.height(20.dp))
+                    WordCard(learned)
+                }
+            }
+            BeadTrim()
+        }
+        Page(Modifier.navigationBarsPadding().padding(vertical = 16.dp)) { BigButton("Continue", onClick = model::leave) }
     }
 }
